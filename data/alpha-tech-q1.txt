@@ -1,7 +1,7 @@
-אלפא טכנולוגיות בע"מ פרסמה דוח כספי לרבעון הראשון של 2026.
-הכנסות החברה הסתכמו ב-128 מיליון ש"ח, עלייה של 14% לעומת הרבעון המקביל אשתקד.
-הרווח הגולמי עמד על 47 מיליון ש"ח ושיעור הרווח הגולמי השתפר ל-36.7%.
-הנהלת החברה ציינה כי הצמיחה נבעה בעיקר מגידול במכירות פתרונות ענן ללקוחות מוסדיים.
-הוצאות המחקר והפיתוח עלו ל-22 מיליון ש"ח בעקבות גיוס מהנדסים לפרויקט אבטחת מידע חדש.
-תזרים המזומנים מפעילות שוטפת היה חיובי והסתכם ב-19 מיליון ש"ח.
-החברה מעריכה כי במחצית השנייה של השנה תימשך השקעה מוגברת במוצרי AI, ולכן שיעור הרווח התפעולי עשוי להישאר מתון.
+Alpha Technologies Ltd. published its financial report for the first quarter of 2026.
+The company's revenue was NIS 128 million, a 14% increase compared with the same quarter last year.
+Gross profit was NIS 47 million, and the gross margin improved to 36.7%.
+Management said the growth was mainly driven by higher sales of cloud solutions to institutional customers.
+Research and development expenses increased to NIS 22 million after the company hired engineers for a new cybersecurity project.
+Cash flow from operating activities was positive and totaled NIS 19 million.
+The company expects increased investment in AI products during the second half of the year, so operating margin may remain moderate.

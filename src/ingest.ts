@@ -32,7 +32,7 @@ function requireApiKey(): string {
   const apiKey = process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
-    throw new Error("חסר OPENAI_API_KEY. העתיקו .env.example אל .env ומלאו מפתח API.");
+    throw new Error("Missing OPENAI_API_KEY. Copy .env.example to .env and set your API key.");
   }
 
   return apiKey;
@@ -48,13 +48,13 @@ async function readTextFiles(): Promise<Array<{ fileName: string; text: string }
   try {
     entries = await fs.readdir(dataDir);
   } catch {
-    throw new Error("תיקיית data לא קיימת. צרו תיקייה בשם data והכניסו אליה קבצי .txt.");
+    throw new Error("The data directory does not exist. Create data/ and add .txt files.");
   }
 
   const txtFiles = entries.filter((entry) => entry.toLowerCase().endsWith(".txt"));
 
   if (txtFiles.length === 0) {
-    throw new Error("תיקיית data ריקה מקבצי .txt. הוסיפו לפחות מסמך טקסט אחד.");
+    throw new Error("The data directory has no .txt files. Add at least one text document.");
   }
 
   return Promise.all(
@@ -85,9 +85,9 @@ async function main(): Promise<void> {
   const apiKey = requireApiKey();
   const openai = new OpenAI({ apiKey });
 
-  console.log("📄 קורא מסמכים מתוך data/ ...");
+  console.log("📄 Reading documents from data/ ...");
   const documents = await readTextFiles();
-  console.log(`✅ נמצאו ${documents.length} קבצי טקסט`);
+  console.log(`✅ Found ${documents.length} text files`);
 
   const chunks = documents.flatMap((document) =>
     chunkText(document.text).map((chunk) => ({
@@ -98,11 +98,11 @@ async function main(): Promise<void> {
   );
 
   if (chunks.length === 0) {
-    throw new Error("לא נוצרו chunks. בדקו שקבצי הטקסט אינם ריקים.");
+    throw new Error("No chunks were created. Check that the text files are not empty.");
   }
 
-  console.log(`✂️ נוצרו ${chunks.length} chunks`);
-  console.log(`🧠 יוצר embeddings במנות של עד ${EMBEDDING_BATCH_SIZE} ...`);
+  console.log(`✂️ Created ${chunks.length} chunks`);
+  console.log(`🧠 Creating embeddings in batches of up to ${EMBEDDING_BATCH_SIZE} ...`);
 
   const store: StoreItem[] = [];
   const batches = splitIntoBatches(chunks, EMBEDDING_BATCH_SIZE);
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
       const embedding = response.data[i]?.embedding;
 
       if (!embedding) {
-        throw new Error(`לא התקבל embedding עבור chunk ${item.source}#${item.chunkIndex}`);
+        throw new Error(`No embedding was returned for chunk ${item.source}#${item.chunkIndex}`);
       }
 
       store.push({
@@ -131,15 +131,15 @@ async function main(): Promise<void> {
       });
     }
 
-    console.log(`✅ הושלמה מנה ${batchIndex + 1}/${batches.length} (${store.length}/${chunks.length} embeddings)`);
+    console.log(`✅ Completed batch ${batchIndex + 1}/${batches.length} (${store.length}/${chunks.length} embeddings)`);
   }
 
   await fs.writeFile(storePath, JSON.stringify(store, null, 2), "utf8");
-  console.log(`💾 נשמר store.json עם ${store.length} chunks`);
+  console.log(`💾 Saved store.json with ${store.length} chunks`);
 }
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`❌ ingest נכשל: ${message}`);
+  console.error(`❌ ingest failed: ${message}`);
   process.exitCode = 1;
 });

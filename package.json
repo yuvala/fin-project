@@ -7,6 +7,10 @@
   "scripts": {
     "ingest": "tsx src/ingest.ts",
     "ask": "tsx src/ask.ts",
+    "search": "tsx src/search.ts",
+    "report": "tsx src/report.ts",
+    "eval": "tsx src/eval.ts",
+    "tune": "tsx src/tune.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
