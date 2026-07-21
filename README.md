@@ -1,105 +1,119 @@
 # Capital Market RAG CLI
 
-פרויקט לימודי קטן שמדגים RAG ב-TypeScript בלי LangChain: קוראים מסמכי טקסט, מחלקים ל-chunks, יוצרים embeddings, מחפשים דמיון קוסינוס, ושולחים ל-LLM רק את ההקשר הרלוונטי.
+A small educational project demonstrating RAG (Retrieval Augmented Generation) in TypeScript without LangChain: read text documents, split them into chunks, generate embeddings, search using cosine similarity, and send only the relevant context to the LLM.
 
-## התקנה
+## Installation
 
 ```bash
 npm install
 ```
 
-צרו קובץ `.env` מתוך הדוגמה:
+Create a `.env` file from the example:
 
 ```bash
 cp .env.example .env
 ```
 
-ב-Windows PowerShell:
+On Windows PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-מלאו בקובץ `.env` את:
+Fill in the `.env` file with:
 
 ```env
 OPENAI_API_KEY=your_openai_api_key_here
 ```
 
-## זרימה
+## Workflow
 
-1. הכניסו קבצי `.txt` לתיקיית `data/`.
-2. הריצו ingest כדי לבנות את המאגר המקומי:
+1. Place `.txt` files in the `data/` folder.
+2. Run ingest to build the local store:
 
 ```bash
 npm run ingest
 ```
 
-הסקריפט יקרא את המסמכים, יחלק אותם ל-chunks של בערך 800 תווים עם overlap של 150 תווים, ייצור embeddings עם `text-embedding-3-small`, וישמור את הכל בקובץ `store.json`.
+The script will read the documents, split them into chunks of approximately 800 characters with 150 character overlap, generate embeddings using `text-embedding-3-small`, and save everything to `store.json`.
 
-3. הריצו את ממשק השאלות:
+3. Run the interactive question interface:
 
 ```bash
 npm run ask
 ```
 
-כתבו שאלה באנגלית או בעברית. קבצי הדוגמה ב-`data/` כתובים באנגלית כדי להימנע מבעיות כיוון טקסט ב-CLI. הסקריפט ייצור embedding לשאלה, ימצא את 4 ה-chunks הכי דומים, וישלח אותם ל-`gpt-4o-mini` עם הנחיה לענות רק לפי ההקשר ולציין מקור.
+Type a question. The example files in `data/` are in English to avoid text direction issues in the CLI. The script will generate an embedding for the question, find the 4 most similar chunks, and send them to `gpt-4o-mini` with instructions to answer only based on the context and cite sources.
 
-אפשר גם לשאול שאלה חד-פעמית ישירות מהפקודה:
+You can also ask a one-off question directly from the command:
 
 ```bash
 npm run ask -- "What was Alpha Technologies revenue?"
 ```
 
-כדי ללמוד איך ה-retrieval עובד, אפשר להפעיל מצב debug ולהקטין את מספר ה-chunks שנכנסים להקשר:
+To learn how retrieval works, you can enable debug mode and reduce the number of chunks in the context:
 
 ```bash
 npm run ask -- --debug --top-k=1 "What was Alpha Technologies revenue?"
 ```
 
-אפשר גם להוסיף סף מינימלי ל-similarity כדי לא לשלוח למודל מקורות חלשים מדי:
+You can also add a minimum similarity threshold to avoid sending weak sources to the model:
 
 ```bash
 npm run ask -- --debug --top-k=3 --min-score=0.60 "Who is the CEO of Alpha Technologies?"
 ```
 
-כדי להוסיף בדיקה שמוודאת שהמקורות שנשלפו באמת עונים על השאלה, ולא רק קשורים אליה, אפשר להפעיל answerability check:
+To add a check that verifies whether the retrieved sources actually answer the question (not just related to it), you can enable answerability check:
 
 ```bash
 npm run ask -- --debug --top-k=5 --min-score=0.55 --check-answerable "Who is the CEO of Alpha Technologies?"
 ```
 
-הבדיקה הזו מוסיפה קריאת LLM נוספת, אבל היא עוזרת למנוע מצב שבו chunk קשור לחברה מוחזר כמקור למרות שאין בו את התשובה.
+This check adds an extra LLM call, but it helps prevent cases where a related chunk is returned as a source even though it doesn't contain the answer.
 
-בדיקה לדוגמה שביצענו:
+You can also add reranking between retrieval and answer generation:
+
+```bash
+npm run ask -- --debug --candidate-k=8 --top-k=3 --rerank --check-answerable "What was Alpha Technologies Q1 revenue?"
+```
+
+In this mode:
+
+- `candidate-k` is the number of initial chunks retrieved by cosine similarity.
+- `rerank` asks the model to rank the candidates by how helpful they are to the question.
+- `top-k` is the final number of chunks that go into the answer context.
+
+Reranking also adds an extra LLM call. It's useful when multiple documents are very similar, for example Q1, Q2, and guidance for the same company.
+
+Example search we performed:
 
 ```bash
 npm run search -- --top-k=5 --min-score=0.55 "Who is the CEO of Alpha Technologies?"
 ```
 
-החיפוש החזיר את `alpha-tech-guidance.txt#0` עם similarity בערך `0.575`, כי המסמך קשור ל-Alpha Technologies ול-management. אבל הוא לא מכיל CEO. לכן, עם:
+The search returned `alpha-tech-guidance.txt#0` with similarity around `0.575`, because the document is related to Alpha Technologies and management. But it doesn't contain the CEO. Therefore, with:
 
 ```bash
 npm run ask -- --debug --top-k=5 --min-score=0.55 --check-answerable "Who is the CEO of Alpha Technologies?"
 ```
 
-המערכת עוצרת לפני יצירת תשובה ואומרת שהמסמכים קשורים אבל לא מכילים מספיק מידע. זו נקודה חשובה ב-RAG: similarity מודד קשר סמנטי, לא ודאות שיש תשובה.
+The system stops before generating an answer and says the documents are related but don't contain enough information. This is an important point in RAG: similarity measures semantic relation, not certainty that an answer exists.
 
-במצב אינטראקטיבי אפשר להקליד דגלים בתחילת שורת השאלה:
+In interactive mode you can type flags at the beginning of the question line:
 
 ```text
 question> --debug --top-k=3 --min-score=0.60 --check-answerable Who is the CEO of Alpha Technologies?
 ```
 
-כאשר יש רק שני מסמכי דוגמה ו-`top-k` הוא 4, המערכת שולפת בפועל את כל המסמכים לכל שאלה. לכן `--top-k=1` שימושי יותר ללמידה ראשונית.
+With only two example documents and `top-k` of 4, the system actually retrieves all documents for every question. So `--top-k=1` is more useful for initial learning.
 
-אחרי הוספת מסמכים חדשים ל-`data/`, הריצו שוב:
+After adding new documents to `data/`, run ingest again:
 
 ```bash
 npm run ingest
 ```
 
-שאלות בדיקה שימושיות:
+Useful test questions:
 
 ```bash
 npm run ask -- --debug --top-k=3 "What was Alpha Technologies Q1 revenue?"
@@ -107,124 +121,125 @@ npm run ask -- --debug --top-k=3 "Did Example Bank announce a dividend?"
 npm run ask -- --debug --top-k=3 "Why did government bond yields move higher?"
 ```
 
-אפשר גם ליצור דוח HTML מרוכז לכל שאלות הבדיקה:
+You can also create a consolidated HTML report for all test questions:
 
 ```bash
 npm run report -- --top-k=3
 ```
 
-או עם סף similarity:
+Or with a similarity threshold:
 
 ```bash
 npm run report -- --top-k=3 --min-score=0.60
 ```
 
-הדוח נשמר ב:
+The report is saved to:
 
 ```text
 answers/report.html
 ```
 
-שימו לב: `report` מריץ כמה שאלות, ולכן מבצע כמה קריאות API.
+Note: `report` runs multiple questions, so it makes multiple API calls.
 
-כדי לבדוק את איכות ה-retrieval עצמו בלי להריץ תשובות chat, השתמשו ב-eval:
+To check retrieval quality without running chat answers, use eval:
 
 ```bash
 npm run eval -- --top-k=3
 ```
 
-או עם סף similarity:
+Or with a similarity threshold:
 
 ```bash
 npm run eval -- --top-k=3 --min-score=0.60
 ```
 
-הדוח נשמר ב:
+The report is saved to:
 
 ```text
 answers/eval.html
 ```
 
-כדי לבחור `min-score` בצורה יותר מסודרת, אפשר להריץ tuning על כמה ספים באותה בדיקה:
+To choose `min-score` more systematically, you can run tuning on multiple thresholds in one test:
 
 ```bash
 npm run tune -- --top-k=3
 ```
 
-אפשר גם להגדיר ידנית אילו ספים לבדוק:
+You can also manually set which thresholds to test:
 
 ```bash
 npm run tune -- --top-k=3 --thresholds=none,0.50,0.55,0.60,0.65
 ```
 
-הדוח נשמר ב:
+The report is saved to:
 
 ```text
 answers/tune.html
 ```
 
-`tune` יוצר embeddings לשאלות הבדיקה פעם אחת, ואז בודק כמה ערכי `min-score` בלי לנחש ידנית. ההמלצה שלו שמרנית: קודם הוא מעדיף סף שעובר שאלות מסוג "אין מקור", ורק אחר כך ממקסם את מספר ההצלחות הכללי.
+`tune` creates embeddings for the test questions once, then tests multiple `min-score` values without manual guessing. Its recommendation is conservative: it first prefers a threshold that passes "no source" questions, then maximizes overall success count.
 
-`eval` בודק האם המקור הצפוי נמצא ב-top-k. זה כלי טוב יותר מ-`report` כשמנסים להבין האם החיפוש הסמנטי עובד.
+`eval` checks whether the expected source document is found in top-k. It's a better tool than `report` when trying to understand if semantic search is working.
 
-כדי לראות רק את שלב ה-retrieval בלי תשובת LLM, השתמשו ב-search:
+To see only the retrieval stage without LLM answer, use search:
 
 ```bash
 npm run search -- --top-k=5 --min-score=0.55 "What was Alpha Technologies Q1 revenue?"
 ```
 
-הדוח נשמר ב:
+The report is saved to:
 
 ```text
 answers/search.html
 ```
 
-זה הכלי הכי נוח כדי להבין האם הבעיה היא בחיפוש המקורות או בניסוח התשובה של המודל.
+This is the most convenient tool to understand whether the problem is in source retrieval or in the model's answer phrasing.
 
-סדר עבודה מומלץ בזמן פיתוח:
+Recommended workflow during development:
 
 ```text
-ingest -> search -> ask --check-answerable -> eval -> tune
+ingest -> search -> ask --rerank --check-answerable -> eval -> tune
 ```
 
-- `search` מראה מה נכנס לקונטקסט.
-- `ask --check-answerable` בודק אם באמת אפשר לענות מהקונטקסט.
-- `eval` ו-`tune` בודקים את איכות ה-retrieval בצורה שיטתית.
+- `search` shows what goes into the context.
+- `rerank` reorders similar candidates before they enter the context.
+- `ask --check-answerable` checks whether an answer can actually be generated from the context.
+- `eval` and `tune` check retrieval quality systematically.
 
-בטרמינלים מסוימים, במיוחד ב-Windows, עברית יכולה להופיע בכיוון לא נכון. לכן `npm run ask` שומר כל תשובה גם לקובץ:
+On some terminals, especially Windows, text might display in the wrong direction. Therefore `npm run ask` saves every answer to a file:
 
 ```text
 answers/last-answer.html
 ```
 
-פתחו אותו בדפדפן כדי לראות תשובות בעברית עם כיוון RTL תקין.
+Open it in a browser to see answers with proper RTL (right-to-left) text direction.
 
-ליציאה מה-CLI כתבו:
+To exit the CLI, type:
 
 ```text
 exit
 ```
 
-או:
+or:
 
 ```text
 quit
 ```
 
-## קבצים מרכזיים
+## Key Files
 
-- `src/chunk.ts` - חלוקת טקסט ל-chunks עם overlap.
-- `src/similarity.ts` - חישוב cosine similarity.
-- `src/ingest.ts` - בניית `store.json` מתוך קבצי `data/*.txt`.
-- `src/ask.ts` - לולאת שאלות אינטראקטיבית עם retrieval ותשובה מבוססת מקור.
-- `src/search.ts` - חיפוש retrieval בלבד בלי תשובת LLM.
-- `src/report.ts` - דוח HTML עם תשובות, מקורות ו-scores.
-- `src/eval.ts` - בדיקת retrieval מול מקורות צפויים.
-- `src/tune.ts` - השוואת כמה ערכי `min-score` ובחירת סף מומלץ.
+- `src/chunk.ts` - text splitting into chunks with overlap.
+- `src/similarity.ts` - cosine similarity calculation.
+- `src/ingest.ts` - build `store.json` from `data/*.txt` files.
+- `src/ask.ts` - interactive question loop with retrieval and source-based answers.
+- `src/search.ts` - retrieval only, without LLM answer generation.
+- `src/report.ts` - HTML report with answers, sources, and scores.
+- `src/eval.ts` - test retrieval against expected sources.
+- `src/tune.ts` - compare multiple `min-score` values and select a recommended threshold.
 
-## הערה חשובה
+## Important Note
 
-הפרויקט לא שומר את `store.json` ב-git כי הוא נבנה מחדש מהמסמכים ומכיל embeddings. אם משנים את קבצי `data/`, כדאי להריץ שוב:
+The project doesn't save `store.json` to git because it's built from documents and contains embeddings. If you modify files in `data/`, run ingest again:
 
 ```bash
 npm run ingest

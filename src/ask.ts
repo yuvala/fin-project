@@ -38,9 +38,11 @@ interface AnswerResult {
 }
 
 interface AskOptions {
+  candidateK: number;
   checkAnswerable: boolean;
   debug: boolean;
   minScore?: number;
+  rerank: boolean;
   topK: number;
 }
 
@@ -233,12 +235,20 @@ ${sourcesHtml}
  */
 function parseCliArgs(
   args: string[],
-  defaults: AskOptions = { checkAnswerable: false, debug: false, topK: DEFAULT_TOP_K },
+  defaults: AskOptions = {
+    candidateK: DEFAULT_TOP_K,
+    checkAnswerable: false,
+    debug: false,
+    rerank: false,
+    topK: DEFAULT_TOP_K,
+  },
 ): CliArgs {
   const questionParts: string[] = [];
+  let candidateK = defaults.candidateK;
   let checkAnswerable = defaults.checkAnswerable;
   let debug = defaults.debug;
   let minScore = defaults.minScore;
+  let rerank = defaults.rerank;
   let topK = defaults.topK;
 
   for (let i = 0; i < args.length; i += 1) {
@@ -256,6 +266,33 @@ function parseCliArgs(
 
     if (arg === "--no-check-answerable") {
       checkAnswerable = false;
+      continue;
+    }
+
+    if (arg === "--rerank") {
+      rerank = true;
+      continue;
+    }
+
+    if (arg === "--no-rerank") {
+      rerank = false;
+      continue;
+    }
+
+    if (arg.startsWith("--candidate-k=")) {
+      candidateK = Number(arg.slice("--candidate-k=".length));
+      continue;
+    }
+
+    if (arg === "--candidate-k") {
+      const value = args[i + 1];
+
+      if (!value) {
+        throw new Error("Missing value after --candidate-k");
+      }
+
+      candidateK = Number(value);
+      i += 1;
       continue;
     }
 
@@ -300,14 +337,22 @@ function parseCliArgs(
     throw new Error("--top-k must be a positive integer");
   }
 
+  if (!Number.isInteger(candidateK) || candidateK < 1) {
+    throw new Error("--candidate-k must be a positive integer");
+  }
+
   if (minScore !== undefined && (Number.isNaN(minScore) || minScore < -1 || minScore > 1)) {
     throw new Error("--min-score must be a number between -1 and 1");
   }
 
+  candidateK = Math.max(candidateK, topK);
+
   return {
+    candidateK,
     checkAnswerable,
     debug,
     minScore,
+    rerank,
     topK,
     question: questionParts.join(" ").trim(),
   };
@@ -326,6 +371,101 @@ function printDebugChunks(chunks: RankedChunk[]): void {
     console.log(`${index + 1}. ${chunk.source}#${chunk.chunkIndex} score=${chunk.score.toFixed(4)}`);
     console.log(`   ${snippet}${chunk.text.length > 220 ? "..." : ""}`);
   });
+}
+
+function chunkId(chunk: RankedChunk): string {
+  return `${chunk.source}#${chunk.chunkIndex}`;
+}
+
+function buildRerankCandidateList(chunks: RankedChunk[]): string {
+  return chunks
+    .map((chunk) => {
+      const text = chunk.text.replaceAll(/\s+/g, " ").trim();
+      return `ID: ${chunkId(chunk)}
+Similarity: ${chunk.score.toFixed(4)}
+Text: ${text}`;
+    })
+    .join("\n\n---\n\n");
+}
+
+/**
+ * מדרגת מחדש chunks שכבר נמצאו בחיפוש הסמנטי.
+ * similarity נותן מועמדים טובים; rerank מנסה לבחור מהם את אלה שבאמת הכי עוזרים לענות לשאלה.
+ */
+async function rerankChunks(
+  openai: OpenAI,
+  question: string,
+  candidateChunks: RankedChunk[],
+  topK: number,
+): Promise<RankedChunk[]> {
+  if (candidateChunks.length <= 1) {
+    return candidateChunks;
+  }
+
+  const response = await openai.chat.completions.create({
+    model: CHAT_MODEL,
+    temperature: 0,
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content:
+          'You are a reranker for a RAG system. Return JSON only with this shape: {"selectedIds": string[], "reasoning": string}. Rank chunks by usefulness for answering the user question. Prefer chunks that explicitly contain the answer. Use only IDs that appear in the candidate list. Return at most the requested number of IDs.',
+      },
+      {
+        role: "user",
+        content: `Question:\n${question}\n\nRequested number of chunks: ${topK}\n\nCandidate chunks:\n${buildRerankCandidateList(
+          candidateChunks,
+        )}`,
+      },
+    ],
+  });
+
+  const rawContent = response.choices[0]?.message.content;
+
+  if (!rawContent) {
+    console.log("⚠️ Rerank did not return a response. Falling back to similarity order.");
+    return candidateChunks.slice(0, topK);
+  }
+
+  try {
+    const parsed = JSON.parse(rawContent) as { selectedIds?: unknown; reasoning?: unknown };
+    const selectedIds = Array.isArray(parsed.selectedIds)
+      ? parsed.selectedIds.filter((id): id is string => typeof id === "string")
+      : [];
+
+    const chunksById = new Map(candidateChunks.map((chunk) => [chunkId(chunk), chunk]));
+    const selectedChunks: RankedChunk[] = [];
+    const seenIds = new Set<string>();
+
+    for (const selectedId of selectedIds) {
+      const chunk = chunksById.get(selectedId);
+
+      if (chunk && !seenIds.has(selectedId)) {
+        selectedChunks.push(chunk);
+        seenIds.add(selectedId);
+      }
+    }
+
+    if (selectedChunks.length === 0) {
+      console.log("⚠️ Rerank selected no valid chunks. Falling back to similarity order.");
+      return candidateChunks.slice(0, topK);
+    }
+
+    const reasoning = typeof parsed.reasoning === "string" ? parsed.reasoning.trim() : "";
+    console.log(
+      `🔁 Rerank selected ${selectedChunks.length} chunks: ${selectedChunks.map((chunk) => chunkId(chunk)).join(", ")}`,
+    );
+
+    if (reasoning) {
+      console.log(`   ${reasoning}`);
+    }
+
+    return selectedChunks.slice(0, topK);
+  } catch {
+    console.log("⚠️ Rerank returned invalid JSON. Falling back to similarity order.");
+    return candidateChunks.slice(0, topK);
+  }
 }
 
 /**
@@ -394,9 +534,10 @@ async function answerQuestion(
     throw new Error("No embedding was returned for the question.");
   }
 
-  const relevantChunks = findMostSimilarChunks(questionEmbedding, store, options.topK, options.minScore);
+  const retrievalLimit = options.rerank ? options.candidateK : options.topK;
+  const candidateChunks = findMostSimilarChunks(questionEmbedding, store, retrievalLimit, options.minScore);
 
-  if (relevantChunks.length === 0) {
+  if (candidateChunks.length === 0) {
     const threshold = options.minScore?.toFixed(2) ?? "none";
     const answer = `No relevant source found in the documents above min-score ${threshold}.`;
     console.log("🔎 Found 0 relevant sources");
@@ -408,13 +549,25 @@ async function answerQuestion(
     };
   }
 
-  const context = buildContext(relevantChunks);
-
   console.log(
-    `🔎 Found ${relevantChunks.length} relevant sources: ${relevantChunks
+    `🔎 Found ${candidateChunks.length} candidate sources: ${candidateChunks
       .map((chunk) => `${chunk.source}#${chunk.chunkIndex}`)
       .join(", ")}`,
   );
+
+  const relevantChunks = options.rerank
+    ? await rerankChunks(openai, question, candidateChunks, options.topK)
+    : candidateChunks.slice(0, options.topK);
+
+  if (options.rerank) {
+    console.log(
+      `📌 Using ${relevantChunks.length} reranked context chunks: ${relevantChunks
+        .map((chunk) => `${chunk.source}#${chunk.chunkIndex}`)
+        .join(", ")}`,
+    );
+  }
+
+  const context = buildContext(relevantChunks);
 
   let answerability: AnswerabilityResult | undefined;
 
@@ -477,8 +630,13 @@ async function main(): Promise<void> {
   const store = await loadStore();
   const cliArgs = parseCliArgs(process.argv.slice(2));
 
+  const retrievalLimit = cliArgs.rerank ? cliArgs.candidateK : cliArgs.topK;
+
   console.log(`📚 Loaded ${store.length} chunks from store.json`);
-  console.log(`🔢 Retrieving top ${Math.min(cliArgs.topK, store.length)} of ${store.length} chunks`);
+  console.log(`🔢 Retrieving top ${Math.min(retrievalLimit, store.length)} of ${store.length} chunks`);
+  if (cliArgs.rerank) {
+    console.log(`🔁 Rerank is enabled: candidates=${cliArgs.candidateK}, final top-k=${cliArgs.topK}`);
+  }
   if (cliArgs.minScore !== undefined) {
     console.log(`🎚️ Filtering chunks below min-score ${cliArgs.minScore}`);
   }
